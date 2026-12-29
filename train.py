@@ -3,85 +3,87 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader
-import torchvision.utils as vutils
 
-from dataset import PixelSpriteDataset
-from model import Generator, Discriminator, weights_init
+from dataset import ConditionalSpriteDataset
+from model import ConditionalGenerator, ConditionalDiscriminator, weights_init
+from postprocess import save_clean_grid
 
-# Iperparametri principali
-EPOCHS = 400
+EPOCHS = 300
 BATCH_SIZE = 32
 LATENT_DIM = 100
-LR = 0.0002
+NUM_CLASSES = 4
+LR_GEN = 0.0002
+LR_DISC = 0.00005
 BETA1 = 0.5
 
 def train():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Addestramento avviato su: {device}")
+    print(f"Addestramento Conditional GAN avviato su: {device}")
 
     os.makedirs("samples", exist_ok=True)
     os.makedirs("checkpoints", exist_ok=True)
 
-    # 1. Caricamento Dataset
-    dataset = PixelSpriteDataset("data/sprites")
+    dataset = ConditionalSpriteDataset("data/sprites")
     dataloader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=True, drop_last=True)
 
-    # 2. Inizializzazione Reti
-    gen = Generator(latent_dim=LATENT_DIM, channels=4).to(device)
-    disc = Discriminator(channels=4).to(device)
+    gen = ConditionalGenerator(latent_dim=LATENT_DIM, num_classes=NUM_CLASSES).to(device)
+    disc = ConditionalDiscriminator(num_classes=NUM_CLASSES).to(device)
     gen.apply(weights_init)
     disc.apply(weights_init)
 
     criterion = nn.BCELoss()
-    opt_gen = optim.Adam(gen.parameters(), lr=LR, betas=(BETA1, 0.999))
-    opt_disc = optim.Adam(disc.parameters(), lr=LR, betas=(BETA1, 0.999))
+    opt_gen = optim.Adam(gen.parameters(), lr=LR_GEN, betas=(BETA1, 0.999))
+    opt_disc = optim.Adam(disc.parameters(), lr=LR_DISC, betas=(BETA1, 0.999))
 
-    # Rumore fisso per vedere i progressi sugli stessi 16 sprite epoca dopo epoca
     fixed_noise = torch.randn(16, LATENT_DIM, 1, 1, device=device)
+    fixed_labels = torch.tensor([0,0,0,0, 1,1,1,1, 2,2,2,2, 3,3,3,3], dtype=torch.long, device=device)
 
     for epoch in range(1, EPOCHS + 1):
-        for real_imgs in dataloader:
+        noise_factor = max(0.0, 0.08 * (1 - epoch / EPOCHS))
+
+        for real_imgs, real_classes in dataloader:
             real_imgs = real_imgs.to(device)
+            real_classes = real_classes.to(device)
             b_size = real_imgs.size(0)
 
-            # --- 1. Addestra il Discriminator ---
+            # --- 1. Addestra Discriminator ---
             disc.zero_grad()
-            # Label smoothing (0.9 invece di 1.0) per stabilizzare il training
-            real_labels = torch.full((b_size, 1), 0.9, device=device)
-            fake_labels = torch.zeros((b_size, 1), device=device)
+            real_targets = torch.full((b_size, 1), 0.9, device=device)
+            fake_targets = torch.zeros((b_size, 1), device=device)
 
-            output_real = disc(real_imgs)
-            loss_disc_real = criterion(output_real, real_labels)
+            noisy_real = real_imgs + noise_factor * torch.randn_like(real_imgs)
+            out_real = disc(noisy_real, real_classes)
+            loss_d_real = criterion(out_real, real_targets)
 
             noise = torch.randn(b_size, LATENT_DIM, 1, 1, device=device)
-            fake_imgs = gen(noise)
-            output_fake = disc(fake_imgs.detach())
-            loss_disc_fake = criterion(output_fake, fake_labels)
+            fake_classes = torch.randint(0, NUM_CLASSES, (b_size,), device=device)
+            fake_imgs = gen(noise, fake_classes)
 
-            loss_disc = loss_disc_real + loss_disc_fake
+            noisy_fake = fake_imgs.detach() + noise_factor * torch.randn_like(fake_imgs)
+            out_fake = disc(noisy_fake, fake_classes)
+            loss_d_fake = criterion(out_fake, fake_targets)
+
+            loss_disc = loss_d_real + loss_d_fake
             loss_disc.backward()
             opt_disc.step()
 
-            # --- 2. Addestra il Generator ---
+            # --- 2. Addestra Generator ---
             gen.zero_grad()
-            # Il Generator vuole che il Discriminator creda siano veri (1.0)
-            target_labels = torch.ones((b_size, 1), device=device)
-            output_gen = disc(fake_imgs)
-            loss_gen = criterion(output_gen, target_labels)
+            target_ones = torch.ones((b_size, 1), device=device)
+            out_gen = disc(fake_imgs, fake_classes)
+            loss_gen = criterion(out_gen, target_ones)
 
             loss_gen.backward()
             opt_gen.step()
 
-        # Stampa stato e salva anteprima ogni 25 epoche
-        if epoch % 25 == 0 or epoch == 1:
+        if epoch % 50 == 0 or epoch == 1:
             print(f"Epoca [{epoch}/{EPOCHS}] | Loss D: {loss_disc.item():.4f} | Loss G: {loss_gen.item():.4f}")
             with torch.no_grad():
-                preview = gen(fixed_noise).detach().cpu()
-                vutils.save_image(preview, f"samples/epoch_{epoch:03d}.png", nrow=4, normalize=True)
+                preview = gen(fixed_noise, fixed_labels).detach().cpu()
+                save_clean_grid(preview, f"samples/cgan_clean_epoch_{epoch:03d}.png", nrow=4, num_colors=16, scale=4)
 
-    # Salva i pesi finali della rete addestrata
-    torch.save(gen.state_dict(), "checkpoints/pixelforge_gen.pth")
-    print("Addestramento completato! Modello salvato in checkpoints/pixelforge_gen.pth")
+    torch.save(gen.state_dict(), "checkpoints/pixelforge_cgan.pth")
+    print("Fatto! Modello salvato in checkpoints/pixelforge_cgan.pth")
 
 if __name__ == "__main__":
     train()
