@@ -1,89 +1,70 @@
 import os
+import shutil
 import torch
 import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader
 
 from dataset import ConditionalSpriteDataset
-from model import ConditionalGenerator, ConditionalDiscriminator, weights_init
+from model import ConditionalVAE
 from postprocess import save_clean_grid
 
-EPOCHS = 300
-BATCH_SIZE = 32
-LATENT_DIM = 100
+EPOCHS = 250
+BATCH_SIZE = 64
+LATENT_DIM = 32
 NUM_CLASSES = 4
-LR_GEN = 0.0002
-LR_DISC = 0.00005
-BETA1 = 0.5
+LR = 0.001
 
 def train():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Addestramento Conditional GAN avviato su: {device}")
+    print(f"Addestramento Conditional VAE avviato su: {device}")
 
     os.makedirs("samples", exist_ok=True)
     os.makedirs("checkpoints", exist_ok=True)
+    drive_dir = "/content/drive/MyDrive/PixelForge_Results"
+    use_drive = os.path.exists("/content/drive/MyDrive")
+    if use_drive:
+        os.makedirs(drive_dir, exist_ok=True)
 
     dataset = ConditionalSpriteDataset("data/sprites")
-    dataloader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=True, drop_last=True)
+    dataloader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=True)
 
-    gen = ConditionalGenerator(latent_dim=LATENT_DIM, num_classes=NUM_CLASSES).to(device)
-    disc = ConditionalDiscriminator(num_classes=NUM_CLASSES).to(device)
-    gen.apply(weights_init)
-    disc.apply(weights_init)
+    model = ConditionalVAE(latent_dim=LATENT_DIM, num_classes=NUM_CLASSES).to(device)
+    optimizer = optim.Adam(model.parameters(), lr=LR)
 
-    criterion = nn.BCELoss()
-    opt_gen = optim.Adam(gen.parameters(), lr=LR_GEN, betas=(BETA1, 0.999))
-    opt_disc = optim.Adam(disc.parameters(), lr=LR_DISC, betas=(BETA1, 0.999))
-
-    fixed_noise = torch.randn(16, LATENT_DIM, 1, 1, device=device)
+    fixed_z = torch.randn(16, LATENT_DIM, device=device) * 0.8
     fixed_labels = torch.tensor([0,0,0,0, 1,1,1,1, 2,2,2,2, 3,3,3,3], dtype=torch.long, device=device)
 
     for epoch in range(1, EPOCHS + 1):
-        noise_factor = max(0.0, 0.08 * (1 - epoch / EPOCHS))
+        total_loss = 0.0
+        for imgs, labels in dataloader:
+            imgs, labels = imgs.to(device), labels.to(device)
+            optimizer.zero_grad()
 
-        for real_imgs, real_classes in dataloader:
-            real_imgs = real_imgs.to(device)
-            real_classes = real_classes.to(device)
-            b_size = real_imgs.size(0)
+            recon, mu, logvar = model(imgs, labels)
+            recon_loss = nn.functional.l1_loss(recon, imgs, reduction="mean")
+            kl_loss = -0.5 * torch.mean(1 + logvar - mu.pow(2) - logvar.exp())
+            loss = recon_loss + 0.002 * kl_loss
 
-            # --- 1. Addestra Discriminator ---
-            disc.zero_grad()
-            real_targets = torch.full((b_size, 1), 0.9, device=device)
-            fake_targets = torch.zeros((b_size, 1), device=device)
-
-            noisy_real = real_imgs + noise_factor * torch.randn_like(real_imgs)
-            out_real = disc(noisy_real, real_classes)
-            loss_d_real = criterion(out_real, real_targets)
-
-            noise = torch.randn(b_size, LATENT_DIM, 1, 1, device=device)
-            fake_classes = torch.randint(0, NUM_CLASSES, (b_size,), device=device)
-            fake_imgs = gen(noise, fake_classes)
-
-            noisy_fake = fake_imgs.detach() + noise_factor * torch.randn_like(fake_imgs)
-            out_fake = disc(noisy_fake, fake_classes)
-            loss_d_fake = criterion(out_fake, fake_targets)
-
-            loss_disc = loss_d_real + loss_d_fake
-            loss_disc.backward()
-            opt_disc.step()
-
-            # --- 2. Addestra Generator ---
-            gen.zero_grad()
-            target_ones = torch.ones((b_size, 1), device=device)
-            out_gen = disc(fake_imgs, fake_classes)
-            loss_gen = criterion(out_gen, target_ones)
-
-            loss_gen.backward()
-            opt_gen.step()
+            loss.backward()
+            optimizer.step()
+            total_loss += loss.item()
 
         if epoch % 50 == 0 or epoch == 1:
-            print(f"Epoca [{epoch}/{EPOCHS}] | Loss D: {loss_disc.item():.4f} | Loss G: {loss_gen.item():.4f}")
+            avg_loss = total_loss / len(dataloader)
+            print(f"Epoca [{epoch}/{EPOCHS}] | Loss: {avg_loss:.4f}")
             with torch.no_grad():
-                preview = gen(fixed_noise, fixed_labels).detach().cpu()
-                save_clean_grid(preview, f"samples/cgan_clean_epoch_{epoch:03d}.png", nrow=4, num_colors=16, scale=4)
+                samples = model.decode(fixed_z, fixed_labels)
+                out_img = f"samples/cvae_epoch_{epoch:03d}.png"
+                save_clean_grid(samples, out_img, nrow=4, num_colors=16, scale=4)
+                if use_drive:
+                    shutil.copy(out_img, drive_dir)
 
-    torch.save(gen.state_dict(), "checkpoints/pixelforge_cgan.pth")
-    print("Fatto! Modello salvato in checkpoints/pixelforge_cgan.pth")
+    model_path = "checkpoints/pixelforge_cvae.pth"
+    torch.save(model.state_dict(), model_path)
+    if use_drive:
+        shutil.copy(model_path, drive_dir)
+    print(f"Addestramento completato! Modello salvato in {model_path}")
 
 if __name__ == "__main__":
     train()
