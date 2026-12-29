@@ -7,7 +7,6 @@ from PIL import Image
 from torch.utils.data import Dataset
 import torchvision.transforms as transforms
 
-# Solo faccine gialle rotonde divise in 3 espressioni pulite (escluse mascherine/nausea/mostri)
 EMOJI_CATEGORIES = {
     0: { # Felici, sorrisi, amore
         "1f600", "1f601", "1f602", "1f603", "1f604", "1f605", "1f606", "1f607",
@@ -40,51 +39,63 @@ def get_emoji_category(code):
 def prepare_emoji_dataset(save_dir="data/sprites"):
     os.makedirs(save_dir, exist_ok=True)
     existing = [f for f in os.listdir(save_dir) if f.endswith(".png")]
-    if len(existing) >= 60:
-        # Verifica che siano già 64x64
-        sample = Image.open(os.path.join(save_dir, existing[0]))
-        if sample.size == (64, 64):
-            print(f"Dataset emoji 64x64 già pronto in {save_dir} ({len(existing)} file)")
-            return
-        for f in existing:
-            os.remove(os.path.join(save_dir, f))
+    if len(existing) >= 180:
+        print(f"Dataset multi-sorgente 64x64 già pronto in {save_dir} ({len(existing)} file)")
+        return
 
-    temp_repo = "data/temp_twemoji"
-    if os.path.exists(temp_repo):
-        shutil.rmtree(temp_repo, onexc=force_remove_readonly)
+    # Pulisce eventuali vecchi file parziali
+    for f in existing:
+        os.remove(os.path.join(save_dir, f))
 
-    print("Scaricamento emoji ufficiali Twemoji da GitHub...")
-    repo_url = "https://github.com" + "/twitter/twemoji.git"
-    subprocess.run(["git", "clone", "--depth", "1", repo_url, temp_repo], check=True)
+    sources = [
+        ("https://github.com" + "/twitter/twemoji.git", os.path.join("assets", "72x72"), "twemoji"),
+        ("https://github.com" + "/hfg-gmuend/openmoji.git", os.path.join("color", "72x72"), "openmoji"),
+        ("https://github.com" + "/googlefonts/noto-emoji.git", os.path.join("png", "72"), "noto")
+    ]
 
-    source_folder = os.path.join(temp_repo, "assets", "72x72")
     counts = {0: 0, 1: 0, 2: 0}
     total = 0
 
-    for file in os.listdir(source_folder):
-        if not file.endswith(".png"):
-            continue
-        code = file.replace(".png", "").lower()
-        cat = get_emoji_category(code)
-        if cat is None:
+    for repo_url, rel_path, prefix in sources:
+        temp_repo = f"data/temp_{prefix}"
+        if os.path.exists(temp_repo):
+            shutil.rmtree(temp_repo, onexc=force_remove_readonly)
+
+        print(f"Scaricamento set '{prefix}' da GitHub...")
+        subprocess.run(["git", "clone", "--depth", "1", repo_url, temp_repo], check=True)
+
+        source_folder = os.path.join(temp_repo, rel_path)
+        if not os.path.exists(source_folder):
+            shutil.rmtree(temp_repo, onexc=force_remove_readonly)
             continue
 
-        img_path = os.path.join(source_folder, file)
-        img = Image.open(img_path).convert("RGBA")
-        # 64x64 mantiene molti più dettagli su occhi e bocca
-        img = img.resize((64, 64), Image.Resampling.NEAREST)
-        img.save(os.path.join(save_dir, f"cat{cat}_{code}.png"))
-        counts[cat] += 1
-        total += 1
+        for file in os.listdir(source_folder):
+            if not file.endswith(".png"):
+                continue
+            # Normalizza il nome file (es. emoji_u1f600.png o 1F600.png -> 1f600)
+            code = file.replace(".png", "").replace("emoji_u", "").lower()
+            cat = get_emoji_category(code)
+            if cat is None:
+                continue
 
-    shutil.rmtree(temp_repo, onexc=force_remove_readonly)
-    print(f"Estratte {total} faccine emoji 64x64! Distribuzione: {counts}")
+            img_path = os.path.join(source_folder, file)
+            try:
+                img = Image.open(img_path).convert("RGBA")
+                img = img.resize((64, 64), Image.Resampling.NEAREST)
+                img.save(os.path.join(save_dir, f"cat{cat}_{prefix}_{code}.png"))
+                counts[cat] += 1
+                total += 1
+            except Exception:
+                continue
+
+        shutil.rmtree(temp_repo, onexc=force_remove_readonly)
+
+    print(f"Completato! Estratte {total} faccine emoji 64x64! Distribuzione: {counts}")
 
 class EmojiDataset(Dataset):
     def __init__(self, img_dir="data/sprites"):
         self.img_dir = img_dir
         self.files = [f for f in os.listdir(img_dir) if f.endswith(".png")]
-        # Solo flip orizzontale (niente rotazioni che distorcono i pixel)
         self.transform = transforms.Compose([
             transforms.RandomHorizontalFlip(p=0.5),
             transforms.ToTensor(),

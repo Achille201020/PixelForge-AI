@@ -9,7 +9,7 @@ from dataset import EmojiDataset, prepare_emoji_dataset
 from model import ConditionalVAE
 from postprocess import save_clean_grid
 
-EPOCHS = 1500
+EPOCHS = 4500
 BATCH_SIZE = 32
 LATENT_DIM = 8
 NUM_CLASSES = 3
@@ -40,7 +40,7 @@ def train():
 
     model = ConditionalVAE(latent_dim=LATENT_DIM, num_classes=NUM_CLASSES, enforce_symmetry=True).to(device)
     optimizer = optim.Adam(model.parameters(), lr=LR)
-    scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=500, gamma=0.5)
+    scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=1500, gamma=0.5)
 
     fixed_z = torch.randn(12, LATENT_DIM, device=device) * 0.65
     fixed_labels = torch.tensor([0,0,0,0, 1,1,1,1, 2,2,2,2], dtype=torch.long, device=device)
@@ -55,7 +55,7 @@ def train():
             recon_l1 = nn.functional.l1_loss(recon, imgs, reduction="mean")
             e_loss = edge_loss(recon, imgs)
             kl_loss = -0.5 * torch.mean(1 + logvar - mu.pow(2) - logvar.exp())
-            loss = recon_l1 + 0.5 * e_loss + 0.001 * kl_loss
+            loss = recon_l1 + 0.5 * e_loss + 0.004 * kl_loss
 
             loss.backward()
             optimizer.step()
