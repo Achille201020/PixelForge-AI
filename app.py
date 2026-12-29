@@ -11,7 +11,7 @@ LATENT_DIM = 8
 NUM_CLASSES = 3
 
 model = ConditionalVAE(latent_dim=LATENT_DIM, num_classes=NUM_CLASSES, enforce_symmetry=True).to(DEVICE)
-model.load_state_dict(torch.load("checkpoints/pixelforge_emoji_64.pth", map_location=DEVICE))
+model.load_state_dict(torch.load("checkpoints/pixelforge_emoji_128.pth", map_location=DEVICE))
 model.eval()
 
 CATEGORY_NAMES = {
@@ -25,7 +25,7 @@ HTML_TEMPLATE = """
 <html lang="it">
 <head>
     <meta charset="UTF-8">
-    <title>PixelForge AI - Emoji Generator</title>
+    <title>PixelForge AI - Emoji Generator 128x128</title>
     <style>
         body { font-family: 'Segoe UI', sans-serif; background: #141416; color: #f1f1f3; text-align: center; padding: 30px; }
         h1 { color: #ffffff; margin-bottom: 5px; letter-spacing: -0.5px; }
@@ -35,16 +35,16 @@ HTML_TEMPLATE = """
         select { background: #2c2c32; color: #f1f1f3; cursor: pointer; }
         button { background: #2563eb; color: #ffffff; font-weight: 600; cursor: pointer; }
         button:hover { background: #1d4ed8; }
-        .grid { display: grid; grid-template-columns: repeat(4, 150px); gap: 20px; justify-content: center; margin-top: 20px; }
+        .grid { display: grid; grid-template-columns: repeat(4, 165px); gap: 20px; justify-content: center; margin-top: 20px; }
         .card { background: #1f1f23; padding: 15px; border-radius: 12px; border: 1px solid #2e2e34; }
-        .card img { width: 112px; height: 112px; image-rendering: pixelated; background-image: linear-gradient(45deg, #28282e 25%, transparent 25%), linear-gradient(-45deg, #28282e 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #28282e 75%), linear-gradient(-45deg, transparent 75%, #28282e 75%); background-size: 16px 16px; border-radius: 6px; }
+        .card img { width: 128px; height: 128px; image-rendering: pixelated; background-image: linear-gradient(45deg, #28282e 25%, transparent 25%), linear-gradient(-45deg, #28282e 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #28282e 75%), linear-gradient(-45deg, transparent 75%, #28282e 75%); background-size: 16px 16px; border-radius: 6px; }
         .dl-btn { display: inline-block; margin-top: 10px; padding: 6px 12px; background: #2c2c32; color: #e4e4e7; text-decoration: none; border-radius: 6px; font-size: 12px; font-weight: 600; border: 1px solid #3f3f46; }
         .dl-btn:hover { background: #3f3f46; color: #ffffff; }
     </style>
 </head>
 <body>
     <h1>PixelForge AI — Emoji Edition</h1>
-    <p class="sub">Generatore neurale di emoji pixel art 64x64 RGBA (PyTorch Conditional VAE)</p>
+    <p class="sub">Generatore neurale di emoji pixel art 128x128 RGBA (PyTorch Conditional VAE)</p>
     
     <form method="POST" class="controls">
         <label>Espressione:</label>
@@ -56,7 +56,7 @@ HTML_TEMPLATE = """
 
         <label>Palette:</label>
         <select name="colors">
-            <option value="8" {% if colors == 8 %}selected{% endif %}>8 Colori</option>
+            <option value="8" {% if colors == 8 %}selected{% endif %}>Palette Emoji (Nitida)</option>
             <option value="16" {% if colors == 16 %}selected{% endif %}>16 Colori</option>
             <option value="32" {% if colors == 32 %}selected{% endif %}>32 Colori</option>
         </select>
@@ -70,9 +70,9 @@ HTML_TEMPLATE = """
     <div class="grid">
         {% for img_b64 in sprites %}
         <div class="card">
-            <img src="data:image/png;base64,{{ img_b64 }}" alt="Emoji 64x64">
+            <img src="data:image/png;base64,{{ img_b64 }}" alt="Emoji 128x128">
             <br>
-            <a class="dl-btn" href="data:image/png;base64,{{ img_b64 }}" download="emoji_64x64_{{ loop.index }}.png">Scarica PNG</a>
+            <a class="dl-btn" href="data:image/png;base64,{{ img_b64 }}" download="emoji_128x128_{{ loop.index }}.png">Scarica PNG</a>
         </div>
         {% endfor %}
     </div>
@@ -83,7 +83,7 @@ HTML_TEMPLATE = """
 @app.route("/", methods=["GET", "POST"])
 def index():
     selected_cat = int(request.form.get("category", 0))
-    colors = int(request.form.get("colors", 16))
+    colors = int(request.form.get("colors", 8))
     creativity = float(request.form.get("creativity", 0.55))
 
     with torch.no_grad():
