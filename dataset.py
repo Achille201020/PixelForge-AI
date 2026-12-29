@@ -48,9 +48,7 @@ def prepare_emoji_dataset(save_dir="data/sprites"):
         os.remove(os.path.join(save_dir, f))
 
     sources = [
-        ("https://github.com" + "/twitter/twemoji.git", os.path.join("assets", "72x72"), "twemoji"),
         ("https://github.com" + "/hfg-gmuend/openmoji.git", os.path.join("color", "72x72"), "openmoji"),
-        ("https://github.com" + "/googlefonts/noto-emoji.git", os.path.join("png", "72"), "noto")
     ]
 
     counts = {0: 0, 1: 0, 2: 0}
