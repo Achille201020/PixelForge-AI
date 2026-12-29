@@ -2,13 +2,12 @@ import torch
 import torch.nn as nn
 
 class ConditionalVAE(nn.Module):
-    def __init__(self, latent_dim=32, num_classes=4):
+    def __init__(self, latent_dim=16, num_classes=4):
         super().__init__()
         self.latent_dim = latent_dim
         self.num_classes = num_classes
         self.label_emb = nn.Embedding(num_classes, 32 * 32)
 
-        # Encoder: comprime immagine RGBA + categoria in un vettore latente
         self.encoder = nn.Sequential(
             nn.Conv2d(5, 32, 4, stride=2, padding=1),   # 16x16
             nn.BatchNorm2d(32),
@@ -24,7 +23,6 @@ class ConditionalVAE(nn.Module):
         self.fc_mu = nn.Linear(128 * 4 * 4, latent_dim)
         self.fc_logvar = nn.Linear(128 * 4 * 4, latent_dim)
 
-        # Decoder: ricostruisce lo sprite con Upsample + Conv2d (niente effetto scacchiera)
         self.decoder_input = nn.Linear(latent_dim + num_classes, 128 * 4 * 4)
         self.decoder = nn.Sequential(
             nn.Unflatten(1, (128, 4, 4)),
