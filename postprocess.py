@@ -1,17 +1,25 @@
 import torch
-from PIL import Image
+from PIL import Image, ImageFilter
 import numpy as np
 
-# Palette fissa stile OpenMoji / Pixel Art (elimina le sfumature grigie/sfocate)
 EMOJI_PALETTE = np.array([
-    [0, 0, 0],         # Nero puro (contorni, occhi, bocca, occhiali),
-    [255, 255, 0],     # Giallo principale OpenMoji,
-    [255, 165, 0],     # Giallo ombra / arancio tenue,
-    [255, 255, 255],   # Bianco (denti, occhi),
-    [255, 0, 0],       # Rosso (cuori, linguaccia, rabbia),
-    [0, 0, 255],       # Azzurro (lacrime, sudore)
-    [106, 70, 47]      # Marrone scuro (dettagli)
+    (0, 0, 0),          # Nero puro (contorni, occhi, pupille)
+    (63, 63, 63),       # Grigio antracite (montature occhiali, ombre scure)
+    (155, 155, 154),    # Grigio medio (lenti, fumo, denti)
+    (208, 207, 206),    # Grigio chiaro (riflessi, nuvolette)
+    (255, 255, 255),    # Bianco puro (sclera occhi, denti, riflessi)
+    (252, 234, 43),     # Giallo oro principale OpenMoji
+    (241, 179, 28),     # Giallo ambra / ombra OpenMoji
+    (244, 170, 65),     # Arancione caldo (guance, rossore, caldo)
+    (234, 90, 71),      # Rosso corallo OpenMoji (cuori, linguaccia, rabbia)
+    (210, 47, 39),      # Rosso scuro (interno bocca, cuori scuri)
+    (255, 167, 192),    # Rosa chiaro (lingua, guance timide)
+    (146, 211, 245),    # Azzurro chiaro OpenMoji (lacrime, sudore, ghiaccio)
+    (97, 178, 228),     # Azzurro medio (lacrime intense)
+    (165, 121, 57),     # Marrone chiaro (cappello cowboy, dettagli)
+    (106, 70, 47)       # Marrone scuro (sopracciglia, bocca interna)
 ], dtype=np.float32)
+
 
 def clean_pixel_art(tensor_img, num_colors=8, alpha_threshold=140):
     img_np = ((tensor_img.detach().cpu().clamp(-1, 1) + 1.0) / 2.0 * 255.0).byte().numpy()
@@ -23,8 +31,12 @@ def clean_pixel_art(tensor_img, num_colors=8, alpha_threshold=140):
     # 1. Soglia netta sul canale Alpha
     clean_alpha = np.where(alpha >= alpha_threshold, 255, 0).astype(np.uint8)
 
-    # 2. Se num_colors <= 8 usa la palette netta da emoji, altrimenti quantizza
-    if num_colors <= 8:
+    # 2. Rinforza i tratti scuri (contorni, occhi e bocche sottili) prima della palette
+    luminance = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    dark_mask = luminance < 145
+    rgb[dark_mask] = rgb[dark_mask] * 0.45
+
+    if num_colors <= 16:
         diff = rgb[:, :, None, :] - EMOJI_PALETTE[None, None, :, :]
         dist = np.sum(diff ** 2, axis=-1)
         nearest_idx = np.argmin(dist, axis=-1)
@@ -34,7 +46,11 @@ def clean_pixel_art(tensor_img, num_colors=8, alpha_threshold=140):
         snapped_rgb = np.array(pil_rgb.quantize(colors=num_colors, method=Image.Quantize.MEDIANCUT).convert("RGB"))
 
     final_np = np.dstack((snapped_rgb, clean_alpha))
-    return Image.fromarray(final_np, mode="RGBA")
+    result = Image.fromarray(final_np, mode="RGBA")
+
+    # Rimuove i singoli pixel isolati mantenendo nitidi occhi e bocca
+    return result.filter(ImageFilter.MedianFilter(size=3))
+
 
 def save_clean_grid(tensor_batch, save_path, nrow=4, num_colors=8, scale=1):
     cleaned = [clean_pixel_art(img, num_colors=num_colors) for img in tensor_batch]
