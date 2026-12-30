@@ -15,14 +15,14 @@ model.load_state_dict(torch.load("checkpoints/pixelforge_emoji_128.pth", map_loc
 model.eval()
 
 CATEGORY_NAMES = {
-    0: "Felici & Amorevoli",
-    1: "Tristi, Arrabbiate & Paura",
-    2: "Sorprese, Cool & Strane"
+    0: "Happy & Love",
+    1: "Sad, Angry & Fear",
+    2: "Surprised, Cool & Weird"
 }
 
 HTML_TEMPLATE = """
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <title>PixelForge AI - Emoji Generator 128x128</title>
@@ -44,28 +44,28 @@ HTML_TEMPLATE = """
 </head>
 <body>
     <h1>PixelForge AI — Emoji Edition</h1>
-    <p class="sub">Generatore neurale di emoji pixel art 128x128 RGBA (PyTorch Conditional VAE)</p>
+    <p class="sub">Neural 128x128 RGBA Pixel-Art Emoji Generator (PyTorch Conditional VAE)</p>
     
     <form method="POST" class="controls">
-        <label>Espressione:</label>
+        <label>Expression:</label>
         <select name="category">
             {% for id, name in categories.items() %}
                 <option value="{{ id }}" {% if id == selected_cat %}selected{% endif %}>{{ name }}</option>
             {% endfor %}
         </select>
 
-        <label>Filtro / Palette:</label>
+        <label>Filter / Palette:</label>
         <select name="colors">
-            <option value="0" {% if colors == 0 %}selected{% endif %}>Grezza (Senza Post-Process)</option>
-            <option value="16" {% if colors == 16 %}selected{% endif %}>16 Colori (Pixel Art)</option>
-            <option value="32" {% if colors == 32 %}selected{% endif %}>32 Colori (Pulita)</option>
-            <option value="64" {% if colors == 64 %}selected{% endif %}>64 Colori (Morbida)</option>
+            <option value="0" {% if colors == 0 %}selected{% endif %}>Raw (No Post-Process)</option>
+            <option value="16" {% if colors == 16 %}selected{% endif %}>16 Colors (Pixel Art)</option>
+            <option value="32" {% if colors == 32 %}selected{% endif %}>32 Colors (Clean)</option>
+            <option value="64" {% if colors == 64 %}selected{% endif %}>64 Colors (Smooth)</option>
         </select>
 
-        <label>Creatività (<span id="c-val">{{ creativity }}</span>):</label>
+        <label>Creativity (<span id="c-val">{{ creativity }}</span>):</label>
         <input type="range" name="creativity" min="0.3" max="1.0" step="0.05" value="{{ creativity }}" oninput="document.getElementById('c-val').innerText = this.value">
 
-        <button type="submit">Genera Emoji</button>
+        <button type="submit">Generate Emojis</button>
     </form>
 
     <div class="grid">
@@ -73,7 +73,7 @@ HTML_TEMPLATE = """
         <div class="card">
             <img src="data:image/png;base64,{{ img_b64 }}" alt="Emoji 128x128">
             <br>
-            <a class="dl-btn" href="data:image/png;base64,{{ img_b64 }}" download="emoji_128x128_{{ loop.index }}.png">Scarica PNG</a>
+            <a class="dl-btn" href="data:image/png;base64,{{ img_b64 }}" download="emoji_128x128_{{ loop.index }}.png">Download PNG</a>
         </div>
         {% endfor %}
     </div>
