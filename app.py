@@ -54,11 +54,12 @@ HTML_TEMPLATE = """
             {% endfor %}
         </select>
 
-        <label>Palette:</label>
+        <label>Filtro / Palette:</label>
         <select name="colors">
-            <option value="8" {% if colors == 8 %}selected{% endif %}>Palette Emoji (Nitida)</option>
-            <option value="16" {% if colors == 16 %}selected{% endif %}>16 Colori</option>
-            <option value="32" {% if colors == 32 %}selected{% endif %}>32 Colori</option>
+            <option value="0" {% if colors == 0 %}selected{% endif %}>Grezza (Senza Post-Process)</option>
+            <option value="16" {% if colors == 16 %}selected{% endif %}>16 Colori (Pixel Art)</option>
+            <option value="32" {% if colors == 32 %}selected{% endif %}>32 Colori (Pulita)</option>
+            <option value="64" {% if colors == 64 %}selected{% endif %}>64 Colori (Morbida)</option>
         </select>
 
         <label>Creatività (<span id="c-val">{{ creativity }}</span>):</label>
@@ -83,7 +84,7 @@ HTML_TEMPLATE = """
 @app.route("/", methods=["GET", "POST"])
 def index():
     selected_cat = int(request.form.get("category", 0))
-    colors = int(request.form.get("colors", 8))
+    colors = int(request.form.get("colors", 32))
     creativity = float(request.form.get("creativity", 0.55))
 
     with torch.no_grad():
