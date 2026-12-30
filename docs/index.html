@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>PixelForge AI — Live Emoji Studio</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #141416; color: #f1f1f3; text-align: center; padding: 30px; }
+        h1 { color: #ffffff; margin-bottom: 5px; letter-spacing: -0.5px; }
+        p.sub { color: #8c8c96; margin-bottom: 25px; }
+        .controls { background: #1f1f23; padding: 20px; border-radius: 12px; display: inline-block; margin-bottom: 30px; border: 1px solid #2e2e34; }
+        select, input, button { padding: 10px 14px; font-size: 14px; border-radius: 8px; border: none; margin: 5px; }
+        select { background: #2c2c32; color: #f1f1f3; cursor: pointer; }
+        button { background: #2563eb; color: #ffffff; font-weight: 600; cursor: pointer; }
+        button:hover { background: #1d4ed8; }
+        button:disabled { background: #3f3f46; cursor: wait; }
+        .grid { display: grid; grid-template-columns: repeat(4, 165px); gap: 20px; justify-content: center; margin-top: 20px; }
+        .card { background: #1f1f23; padding: 15px; border-radius: 12px; border: 1px solid #2e2e34; }
+        .card img { width: 128px; height: 128px; image-rendering: pixelated; background-image: linear-gradient(45deg, #28282e 25%, transparent 25%), linear-gradient(-45deg, #28282e 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #28282e 75%), linear-gradient(-45deg, transparent 75%, #28282e 75%); background-size: 16px 16px; border-radius: 6px; }
+        .dl-btn { display: inline-block; margin-top: 10px; padding: 6px 12px; background: #2c2c32; color: #e4e4e7; text-decoration: none; border-radius: 6px; font-size: 12px; font-weight: 600; border: 1px solid #3f3f46; }
+        .dl-btn:hover { background: #3f3f46; color: #ffffff; }
+    </style>
+</head>
+<body>
+    <h1>PixelForge AI — Emoji Edition</h1>
+    <p class="sub">Neural 128x128 RGBA Emoji Generator running live in your browser (PyTorch CVAE → ONNX)</p>
+
+    <div class="controls">
+        <label>Expression:</label>
+        <select id="category">
+            <option value="0">Happy & Love</option>
+            <option value="1">Sad, Angry & Fear</option>
+            <option value="2">Surprised, Cool & Weird</option>
+        </select>
+
+        <label>Ink Sharpening:</label>
+        <select id="ink">
+            <option value="1" selected>Crisp Black Outlines</option>
+            <option value="0">Raw Model Output</option>
+        </select>
+
+        <label>Creativity (<span id="c-val">0.55</span>):</label>
+        <input type="range" id="creativity" min="0.3" max="1.0" step="0.05" value="0.55" oninput="document.getElementById('c-val').innerText = this.value">
+
+        <button id="gen-btn" onclick="generateBatch()" disabled>Loading Model...</button>
+    </div>
+
+    <div class="grid" id="grid"></div>
+
+    <script>
+        let session = null;
+        const CDN_BASE = "https://cdn." + "jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/";
+
+
+        function randn() {
+            let u = 0, v = 0;
+            while (u === 0) u = Math.random();
+            while (v === 0) v = Math.random();
+            return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+        }
+
+        function loadOnnxRuntime() {
+            return new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = CDN_BASE + "ort.min.js";
+                s.onload = resolve;
+                s.onerror = () => reject(new Error("Failed to load ONNX Runtime from CDN"));
+                document.head.appendChild(s);
+            });
+        }
+
+        async function init() {
+            const btn = document.getElementById('gen-btn');
+            try {
+                await loadOnnxRuntime();
+                ort.env.wasm.wasmPaths = CDN_BASE;
+                session = await ort.InferenceSession.create('./pixelforge_decoder.onnx');
+                btn.disabled = false;
+                btn.innerText = 'Generate Emojis';
+                generateBatch();
+            } catch (err) {
+                console.error(err);
+                btn.innerText = 'Error: ' + err.message;
+            }
+        }
+
+        async function generateBatch() {
+            if (!session) return;
+            const cat = BigInt(document.getElementById('category').value);
+            const sharp = document.getElementById('ink').value === '1';
+            const creativity = parseFloat(document.getElementById('creativity').value);
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '';
+
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+
+            for (let i = 0; i < 12; i++) {
+                const zData = new Float32Array(8);
+                for (let j = 0; j < 8; j++) zData[j] = randn() * creativity;
+
+                const zTensor = new ort.Tensor('float32', zData, [1, 8]);
+                const lTensor = new ort.Tensor('int64', BigInt64Array.from([cat]), [1]);
+                const results = await session.run({ z: zTensor, label: lTensor });
+                const out = results.output.data;
+
+                const imgData = ctx.createImageData(128, 128);
+                const area = 128 * 128;
+
+                for (let p = 0; p < area; p++) {
+                    let r = Math.min(255, Math.max(0, ((out[p] + 1) * 0.5) * 255));
+                    let g = Math.min(255, Math.max(0, ((out[area + p] + 1) * 0.5) * 255));
+                    let b = Math.min(255, Math.max(0, ((out[2 * area + p] + 1) * 0.5) * 255));
+                    let a = Math.min(255, Math.max(0, ((out[3 * area + p] + 1) * 0.5) * 255));
+
+                    if (sharp) {
+                        a = a >= 128 ? 255 : 0;
+                        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                        if (lum < 105) { r = 0; g = 0; b = 0; }
+                    }
+
+                    imgData.data[p * 4] = r;
+                    imgData.data[p * 4 + 1] = g;
+                    imgData.data[p * 4 + 2] = b;
+                    imgData.data[p * 4 + 3] = a;
+                }
+
+                ctx.putImageData(imgData, 0, 0);
+                const url = canvas.toDataURL('image/png');
+
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.innerHTML = `<img src="${url}" alt="Emoji"><br><a class="dl-btn" href="${url}" download="emoji_${i + 1}.png">Download PNG</a>`;
+                grid.appendChild(card);
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
